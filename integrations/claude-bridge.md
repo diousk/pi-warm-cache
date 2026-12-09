@@ -15,7 +15,7 @@ Keep the installed bridge unchanged while testing. In a separate checkout of
    example `pnpm add @diousk/pi-warm-cache@file:/absolute/path/to/pi-warm-cache`.
    The installed 0.2.1 npm package does not contain the new adapter module.
 2. Apply `claude-bridge-v0.9.0.patch` to the bridge checkout with `git apply`.
-3. Use Pi >=0.86.1 and load **only** that bridge checkout and this warm-cache
+3. Use Pi >=1.8.0 and load **only** that bridge checkout and this warm-cache
    checkout. Do not load stock npm copies as well: the bridge uses one active
    provider function per process, and duplicate warmers can compete.
 
@@ -86,8 +86,9 @@ Independent rpiv-advisor calls are not covered by this session-scoped adapter.
 
 ## Live downstream validation
 
-Use a disposable Pi >=0.86.1 dependency copy, keeping this repository's 0.85.1
-development baseline pinned. Then explicitly opt in:
+The repository's development dependencies already pin Pi 1.8.0, so `--pi-root`
+is optional; pass it only to validate against another Pi install. Then explicitly
+opt in:
 
 ```sh
 node --experimental-strip-types --no-warnings scripts/test-claude-bridge-live.mjs \

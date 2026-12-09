@@ -7,21 +7,22 @@ That cache expires if you leave the session idle.
 The next turn then pays a cold read or a costly rewrite.
 This extension sends a small keepalive probe before that is likely to happen.
 
-The minimum supported [Pi](https://github.com/earendil-works/pi) version is 0.85.1.
-CI runs tests, type checks, and lint against the supported versions listed in the workflow and the latest
-stable release on each push to main and pull request. The latest job resolves one
-version for all three Pi packages. Development dependencies remain pinned to
-0.85.1; newer Pi-only APIs are isolated behind a compatibility layer. Future
-releases are considered validated only after their compatibility checks pass.
+The minimum supported [Pi](https://github.com/earendil-works/pi) version is 1.8.0;
+older Pi releases are not supported. CI runs tests, type checks, and lint against
+1.8.0 and the latest stable release on each push to main and pull request. The
+latest job resolves one version for all three Pi packages. Development
+dependencies are pinned to 1.8.0. Future releases are considered validated only
+after their checks pass.
 
-### Pi 0.86 native cache warming
+### Native cache warming
 
 Version 0.2.6 uses an explicit `mode` to choose one owner for main-session
 warming. `idle`, `tools`, and `both` let this extension manage scheduling;
 `off` stops both extension and native session warming while the extension is
 loaded. These modes veto native warming even on unsupported routes, or while
 extension limits pause probes. Use `mode=native` to delegate to Pi's
-`cacheWarming` setting. On Pi 0.85.1 that mode has no native warmer to invoke.
+`cacheWarming` setting, which defaults to `"idle"` (native warming between runs
+for up to 30 minutes when Pi expects a refresh to pay for itself).
 `/warm status` shows ownership, which does not imply a scheduled probe.
 Unloading the extension restores Pi's own policy; no Pi settings are modified.
 
@@ -37,14 +38,17 @@ Pi uses the last decision override: another extension loaded later can override
 our `stop`. Avoid competing decision handlers, or disable Pi's native warmer
 explicitly when strict single-warmer ownership is required.
 
-Advisor recognition resolves the effective prompt and tools through Pi 0.86's
-transcript helpers when available, with the 0.85.1 fields as fallback. Custom
-prompts and effective nonempty tool inventories still fail closed.
+Advisor recognition resolves the effective prompt and tools through Pi's
+transcript helpers. Custom prompts and effective nonempty tool inventories still
+fail closed.
 
 ## How it works
 
 The extension copies the last real provider request and replays it with
-provider-legal output controls. Supported direct OpenAI Responses models use
+provider-legal output controls. On direct Anthropic, Pi continues the session
+through server-side message threads; probes replay the full captured request
+without a `thread` field and leave the session's thread state untouched, so the
+next real turn still continues from the real reply. Supported direct OpenAI Responses models use
 no-output prewarming; most other routes use a tiny output limit. The Codex
 endpoint rejects output-limit fields, so exact Codex replay is deliberately
 uncapped and protected by an oversized-output guard.
@@ -82,7 +86,7 @@ can be edited before submitting.
 /warm mode=idle        # warm only while idle
 /warm mode=tools       # warm only during eligible tools
 /warm mode=off         # stop extension and native session warming
-/warm mode=native      # delegate to Pi native policy (0.86+)
+/warm mode=native      # delegate to Pi native policy
 /warm on               # alias for mode=both
 /warm off              # alias for mode=off
 /warm interval=auto    # follow the provider refresh cadence
@@ -123,9 +127,9 @@ Automatic keepalive is on for these registered routes:
 | OpenAI Codex | Adaptive replay by default; switches from the bounded suffix to exact replay when a suffix hit is followed by a comparable real-turn miss |
 | GitHub Copilot | Automatic warming for keyed Responses, Completions, and Anthropic models whose captured request contains cache markers |
 | xAI Grok 4.5 | Best-effort probe about every 4 minutes when the request has a stable cache key |
-| OpenCode Go (default setup) | Keepalive on short Anthropic and keyed Responses routes; no timer on Completions because that cache already lasts a long time |
+| OpenCode Go (`/zen/go` endpoints) | Keepalive on short Anthropic and keyed Responses routes; no timer on Completions because that cache already lasts a long time. Pi's default `/inference/go` endpoints are manual-probe only (see below) |
 
-### GPT-6.1 Sol (Pi 0.99.1+)
+### GPT-6.1 Sol
 
 On direct OpenAI Responses, GPT-6.1 Sol uses
 `prompt_cache_options.prewarm: true` for probes, refreshing the cache without
@@ -155,7 +159,7 @@ from real requests are never stripped, and unrelated API errors are not retried.
 
 Sources: [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 and [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol).
-The Pi 0.99.1 host test verifies the catalog prices and real Responses adapter
+The host test verifies the catalog prices and real Responses adapter
 with mocked HTTP responses for both cache reads and writes. It is not a live
 provider cache-hit guarantee.
 
@@ -196,7 +200,7 @@ gateway honored retention. Anthropic uses its captured cache markers (about
 
 Copilot support has unit-test coverage, **not live cache-refresh validation**.
 The internal `verified` route classification means registered replay eligibility,
-not a live-tested TTL or a guarantee of savings. Pi 0.85.1's normalized usage
+not a live-tested TTL or a guarantee of savings. Pi's normalized usage
 does not expose the Copilot SDK's `cacheExpiresAt`, so this extension does not
 schedule from that SDK field. Existing miss and spend safeguards still apply.
 See [Copilot SDK usage events](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/streaming-events)
@@ -207,7 +211,7 @@ The 4-minute cadence is not a provider TTL promise.
 If probes keep returning no cache read, warming stops until the next real turn.
 
 OpenCode Go must use the registered endpoints: Anthropic at `https://opencode.ai/zen/go`, and OpenAI-style APIs at `https://opencode.ai/zen/go/v1`.
-Pi's newer `https://opencode.ai/inference/go` and `/inference/go/v1` endpoints support explicit manual probes on the same three transports. They remain unverified: automatic warming stays off and savings are not claimed until cache evidence is recorded for those endpoints. The Google transport is unsupported.
+Pi's default protocol-specific endpoints, `https://opencode.ai/inference/go/anthropic` and `https://opencode.ai/inference/go/openai/v1`, support explicit manual probes on the same three transports. They remain unverified: automatic warming stays off and savings are not claimed until cache evidence is recorded for those endpoints. The Google and System One transports are unsupported.
 Azure Responses recognizes both the current `azure` provider and its older `azure-openai-responses` name.
 
 ### Claude Code via `pi-claude-bridge`
@@ -292,7 +296,7 @@ tools. It persists as `warmAdvisor` in the usual configuration file and defaults
 to `false`. `/warm status` includes a separate rpiv-advisor status. `/warm now`
 still probes only the main agent, not rpiv-advisor.
 
-This bridge targets Pi 0.85.1's private `modelRegistry.runtime.completeSimple`
+This bridge targets Pi's private `modelRegistry.runtime.completeSimple`
 path and the stock rpiv-advisor system prompt fingerprint. It does not modify
 rpiv-advisor files. Unknown/custom prompts, ambiguous parallel tool executions,
 legacy global completion paths, and unavailable runtimes are not captured.

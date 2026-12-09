@@ -162,15 +162,17 @@ export const PROXY_ROUTE_REGISTRY: readonly ProxyRouteRegistration[] = [
     families: {},
   },
   // OpenCode Go: three API shapes with distinct exact baseUrl paths. The
-  // anthropic-messages transport lives at /zen/go; both OpenAI transports
-  // live at /zen/go/v1.
+  // evidence-backed anthropic-messages transport lives at /zen/go and both
+  // OpenAI transports at /zen/go/v1. Pi 1.5.1+ ships protocol-specific
+  // /inference/go endpoints, which stay manual-only until they have their own
+  // cache evidence. Google and System One transports are not registered.
   {
     provider: "opencode-go",
     label: "OpenCode Go",
     api: "anthropic-messages",
     host: "opencode.ai",
     baseUrlPath: "/zen/go",
-    unverifiedBaseUrlPaths: ["/inference/go"],
+    unverifiedBaseUrlPaths: ["/inference/go/anthropic"],
     payloadEligibility: "messages-and-system",
     families: {
       "short-marker": verifiedFamily(
@@ -186,7 +188,7 @@ export const PROXY_ROUTE_REGISTRY: readonly ProxyRouteRegistration[] = [
     api: "openai-completions",
     host: "opencode.ai",
     baseUrlPath: "/zen/go/v1",
-    unverifiedBaseUrlPaths: ["/inference/go/v1"],
+    unverifiedBaseUrlPaths: ["/inference/go/openai/v1"],
     payloadEligibility: "messages",
     families: {
       plain: verifiedFamily(
@@ -203,7 +205,7 @@ export const PROXY_ROUTE_REGISTRY: readonly ProxyRouteRegistration[] = [
     api: "openai-responses",
     host: "opencode.ai",
     baseUrlPath: "/zen/go/v1",
-    unverifiedBaseUrlPaths: ["/inference/go/v1"],
+    unverifiedBaseUrlPaths: ["/inference/go/openai/v1"],
     payloadEligibility: "input",
     families: {
       plain: verifiedFamily(

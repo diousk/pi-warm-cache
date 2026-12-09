@@ -3,15 +3,20 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getCurrentSystemPrompt, getCurrentTools, normalizeContext } from "@earendil-works/pi-ai";
 import type { AssistantMessage, Context, Model, Api, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { SessionWarmer } from "./warmer.ts";
-import { currentInstructions } from "./compat.ts";
 import { DEFAULT_CONFIG, type WarmCacheConfig } from "./types.ts";
 
 // Pinned rpiv-advisor prompt. Unknown/custom prompts fail closed.
 export const ADVISOR_PROMPT_SHA256 = "f15062e9fdc0e3950bcad23c1e4cfb79bce81e04bd8f83b9ed2dd4103a1ed926";
 export const CODEX_ADVISOR_MAX_INTERVAL_MS = 3 * 60_000;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+/** Resolve the effective prompt/tools without changing the original request. */
+export function currentInstructions(context: Context) {
+  const { messages } = normalizeContext(context);
+  return { prompt: getCurrentSystemPrompt(messages), tools: getCurrentTools(messages) };
+}
 export function isAdvisorRequest(context: Context): boolean {
   const { prompt, tools } = currentInstructions(context);
   return Array.isArray(tools) && tools.length === 0 && digest(prompt) === ADVISOR_PROMPT_SHA256;
@@ -33,7 +38,7 @@ function selectionStamp(): string {
   catch { return "unavailable"; }
 }
 
-/** Optional bridge for Pi 0.85.1's private runtime; no global provider patch. */
+/** Optional bridge for Pi's private model runtime; no global provider patch. */
 export class AdvisorWarmer {
   private config: WarmCacheConfig = { ...DEFAULT_CONFIG };
   private ctx?: ExtensionContext;
