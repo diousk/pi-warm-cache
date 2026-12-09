@@ -81,3 +81,20 @@ describe the payload at its own hook position, not guaranteed wire-level bytes.
 transport error. This observer assumes sequential main-agent requests; do not
 use its request numbering to correlate concurrent independent provider calls.
 The preload is best-effort and supports the tested bundled Pi CLI layout.
+
+### Correlation IDs and missing usage
+
+The observer now records `responseId` and `previousResponseId` on terminal
+provider events, including incomplete/failed responses. It also records only
+the allowlisted `x-request-id` header when Pi emits `after_provider_response`.
+WebSocket responses may not expose an HTTP request ID through that hook; a
+response ID is not the same identifier as an HTTP request ID. No request ID is
+injected and no diagnostic comparison is sent to the provider.
+
+`cachedTokensPresent: false` with `cachedTokens: null` means the field was
+absent; `cachedTokensPresent: true` with `cachedTokens: 0` means an explicit zero.
+Do not treat a missing field as a proven cache miss. These correlation IDs are
+for a private provider-support report, not credentials; inspect logs before
+sharing publicly. Authorization, cookies, and other headers are never copied.
+
+Official request-ID guidance: https://developers.openai.com/api/reference/overview
