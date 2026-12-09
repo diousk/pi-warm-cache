@@ -1,4 +1,4 @@
-// Exercise the installed Pi loader and (on 0.86+) its actual CacheWarmer.
+// Exercise the installed Pi loader, its actual CacheWarmer, and real provider adapters.
 // All provider calls are in-memory; no credentials or network are used.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -8,9 +8,9 @@ import { mock } from "node:test";
 import { fileURLToPath } from "node:url";
 import * as ai from "@earendil-works/pi-ai";
 import piWarmCache from "../src/index.ts";
-import { currentInstructions } from "../src/compat.ts";
 import { applyWarmProbePayload, resolveStrategy } from "../src/provider.ts";
-import { AdvisorWarmer, isAdvisorRequest, ADVISOR_PROMPT_SHA256 } from "../src/advisor.ts";
+import { AdvisorWarmer, currentInstructions, isAdvisorRequest, ADVISOR_PROMPT_SHA256 } from "../src/advisor.ts";
+import { SessionWarmer } from "../src/warmer.ts";
 import { DEFAULT_CONFIG } from "../src/types.ts";
 import { createHash } from "node:crypto";
 
@@ -20,15 +20,10 @@ for (const name of ["pi-ai", "pi-tui"]) {
   const installed = JSON.parse(readFileSync(new URL(`../${name}/package.json`, root), "utf8"));
   assert.equal(installed.version, version, "compatibility tests require matching Pi package versions");
 }
-const [major, minor, patch] = version.split(".").map(Number);
-const expectsNativeWarming = major > 0 || minor >= 86;
+const [major, minor] = version.split(".").map(Number);
+assert(major > 1 || (major === 1 && minor >= 8), `Pi ${version}: pi-warm-cache requires Pi 1.8.0 or newer`);
 const nativeModule = new URL("dist/core/cache-warmer.js", root);
-const hasNativeWarming = existsSync(nativeModule);
-if (expectsNativeWarming) {
-  assert(hasNativeWarming, `Pi ${version}: expected native CacheWarmer is missing; update the host compatibility test`);
-  assert(ai.normalizeContext && ai.getCurrentSystemPrompt && ai.getCurrentTools,
-    `Pi ${version}: expected transcript helpers are missing`);
-}
+assert(existsSync(nativeModule), `Pi ${version}: native CacheWarmer is missing; update the host test`);
 const { createExtensionRuntime, loadExtensionFromFactory, loadExtensions } = await import(new URL("dist/core/extensions/loader.js", root));
 const { createEventBus } = await import(new URL("dist/core/event-bus.js", root));
 const loaded = await loadExtensions([fileURLToPath(new URL("../src/index.ts", import.meta.url))], process.cwd());
@@ -67,7 +62,7 @@ async function emitHandlers(type, event = {}) {
 }
 const command = extension.commands.get("warm");
 assert(command, "real host loader must register /warm");
-assert(extension.handlers.has("cache_warming_decision"), "0.85 loader must accept the inert event too");
+assert(extension.handlers.has("cache_warming_decision"), "native warming decisions must be handled");
 const decision = { action: "warm", warmCost: 0.03, missCost: 0.345, continuationProbability: 1 };
 const payload = { model: model.id, system: [{ type: "text", text: "fixture", cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: "hello" }], max_tokens: 4096 };
 async function status() { await command.handler("status", ctx); return notices.at(-1); }
@@ -120,13 +115,13 @@ try {
     advisor.configure({ ...DEFAULT_CONFIG, warmAdvisor: true, intervalMs: 3600000 }, advisorCtx);
     assert.equal(advisorRuntime.completeSimple, wrapped, "reload/configure must not double-wrap");
     advisor.toolStart("advisor-call", "advisor");
-    await advisorRuntime.completeSimple(model, ai.normalizeContext ? ai.normalizeContext(legacy) : legacy);
+    await advisorRuntime.completeSimple(model, ai.normalizeContext(legacy));
     assert(!advisor.status().includes("nextDue=none") && advisor.status().includes("nextDue="), "host context must produce an independent advisor timer");
     advisor.invalidate("compaction test");
     assert(advisor.status().includes("compaction test"));
   } finally { advisor.dispose(); }
   assert.equal(advisorRuntime.completeSimple, originalAdvisor, "shutdown must restore advisor runtime");
-  if (ai.normalizeContext) {
+  {
     const normalized = ai.normalizeContext(legacy);
     assert(isAdvisorRequest(normalized), "transcript advisor must be recognized");
     const tool = { name: "test", description: "test", parameters: { type: "object", properties: {} } };
@@ -138,12 +133,9 @@ try {
     const sectioned = { messages: [...normalized.messages, { role: "system", content: "", sections: { extra: "extra instructions" }, timestamp: 4 }] };
     assert(!isAdvisorRequest(sectioned), "prompt sections must affect recognition");
     assert.equal(currentInstructions(normalized).prompt, prompt);
-  } else {
-    assert(!expectsNativeWarming, "new hosts must exercise transcript compatibility");
-    assert(!isAdvisorRequest({ systemPrompt: prompt, messages: [] }), "legacy missing tools remains unrecognized");
   }
 
-  if (hasNativeWarming) {
+  {
     const { CacheWarmer } = await import(nativeModule);
     let nativeCalls = 0;
     const native = new CacheWarmer({ streamSimple: (_model, _context, options) => ({ result: async () => {
@@ -180,7 +172,7 @@ try {
     } finally { native.cancel(); mock.timers.reset(); }
     console.log(`native CacheWarmer: Pi ${version} active/idle veto and delegation passed`);
   }
-  if (major > 0 || minor > 99 || (minor === 99 && patch >= 1)) {
+  {
     // Exercise the real Sol catalog and Responses adapter with an in-memory
     // HTTP response. No auth tokens, provider calls, or paid cache writes.
     const { builtinModels } = await import("@earendil-works/pi-ai/providers/all");
@@ -224,6 +216,70 @@ try {
       assert.equal(message.usage.cost.total, cached ? 0.0002 : 0.005);
     }
     console.log(`Sol prewarm: Pi ${version} real adapter, zero output, read/write pricing passed`);
+  }
+  {
+    // Anthropic message threads (Pi 1.5.1+): a probe replays the captured full
+    // request and must neither consume nor replace the session's thread, so
+    // the next real turn still continues from the real reply. Requests take the
+    // production path (ModelRegistry -> ModelRuntime -> adapter) with in-memory
+    // credentials and catalog; only `fetch` is injected, and global fetch throws.
+    const { ModelRuntime } = await import(new URL("dist/core/model-runtime.js", root));
+    const { ModelRegistry } = await import(new URL("dist/core/model-registry.js", root));
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new ai.InMemoryCredentialStore(), modelsStore: new ai.InMemoryModelsStore(),
+      modelsPath: null, refreshOnCreate: false, allowModelNetwork: false,
+    });
+    const registry = new ModelRegistry(modelRuntime);
+    const claude = modelRuntime.getModel("anthropic", "claude-opus-5-5");
+    assert(claude, `Pi ${version}: Claude Opus 5.5 catalog entry must exist`);
+    const threadSession = "thread-compat-session";
+    const bodies = [];
+    const sse = (id, cacheRead) => [
+      { type: "message_start", message: { id, type: "message", role: "assistant", model: claude.id, content: [],
+        stop_reason: null, stop_sequence: null,
+        usage: { input_tokens: 0, output_tokens: 1, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: 0 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ok" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+      { type: "message_stop" },
+    ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join("");
+    const fetch = async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(sse(`msg_${bodies.length}`, 8192), { status: 200, headers: { "content-type": "text/event-stream" } });
+    };
+    const requestOptions = { apiKey: "fake-test-key", maxRetries: 0, fetch };
+    // Real turns use the runtime the agent loop streams through.
+    const send = (context, options = {}) =>
+      modelRuntime.streamSimple(claude, context, { ...requestOptions, sessionId: threadSession, ...options }).result();
+    const globalFetch = globalThis.fetch;
+    globalThis.fetch = async () => { throw new Error("thread test must not reach the network"); };
+    try {
+      const user = text => ({ role: "user", content: text, timestamp: Date.now() });
+      let realPayload;
+      const first = { systemPrompt: "thread fixture", messages: [user("first real turn")] };
+      const reply = await send(first, { onPayload: body => { realPayload = structuredClone(body); } });
+      assert.equal(reply.stopReason, "stop", reply.errorMessage);
+      assert.deepEqual(bodies[0].thread, { type: "create" }, "real turns on api.anthropic.com must use message threads");
+
+      // Probes use ctx.modelRegistry.complete, as in production.
+      const threadCtx = { ...ctx, model: claude, sessionManager: { getSessionId: () => threadSession },
+        modelRegistry: { complete: (m, c, options) => registry.complete(m, c, { ...options, ...requestOptions }) } };
+      const warmer = new SessionWarmer({ getThinkingLevel: () => "off" });
+      try {
+        warmer.bindContext(threadCtx);
+        warmer.capturePayload(realPayload, threadCtx);
+        assert.equal((await warmer.warmNow(threadCtx)).cacheHit, true);
+      } finally { warmer.dispose(); }
+      assert.equal(bodies.length, 2, "probe must reach the real adapter once");
+      assert(!("thread" in bodies[1]), "probe must not create or continue a message thread");
+      assert.deepEqual(bodies[1].messages, bodies[0].messages, "probe replays the full captured request");
+
+      await send({ ...first, messages: [...first.messages, reply, user("second real turn")] });
+      assert.deepEqual(bodies[2].thread, { type: "continue", previous_message_id: "msg_1" },
+        "next real turn must continue the real reply, not the probe's");
+    } finally { globalThis.fetch = globalFetch; }
+    console.log(`Anthropic threads: Pi ${version} probe left the session thread intact`);
   }
   const logDir = mkdtempSync(join(tmpdir(), "pi-integrated-log-"));
   const previousCwd = ctx.cwd;

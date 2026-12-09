@@ -1079,13 +1079,24 @@ function deepEqualExcept<Actual, Expected>(
     assert(resolveProviderCapability(azure).state === "verified", `${provider} must recognize Azure Responses`);
     assert(resolveStrategy(azure, DEFAULT_CONFIG).family !== "unsupported", `${provider} must select its Responses strategy`);
   }
-  for (const [api, suffix] of [["anthropic-messages", ""], ["openai-completions", "/v1"], ["openai-responses", "/v1"]]) {
-    const model = modelFixture({ provider: "opencode-go", api, baseUrl: `https://opencode.ai/inference/go${suffix}` });
+  for (const [api, path] of [
+    ["anthropic-messages", "/inference/go/anthropic"],
+    ["openai-completions", "/inference/go/openai/v1"],
+    ["openai-responses", "/inference/go/openai/v1"],
+  ]) {
+    const model = modelFixture({ provider: "opencode-go", api, baseUrl: `https://opencode.ai${path}` });
     for (const slash of ["", "/"]) {
       const capability = resolveProviderCapability(modelFixture({ ...model, baseUrl: `${model.baseUrl}${slash}` }));
       assert(capability.state === "unverified" && capability.manualProbe && !capability.automaticWarm, `${api} inference path must permit only explicit probes`);
     }
-    for (const baseUrl of ["https://proxy.example/inference/go", `${model.baseUrl}/extra`, "http://opencode.ai/inference/go"]) {
+    for (const baseUrl of [
+      `https://proxy.example${path}`,
+      `${model.baseUrl}/extra`,
+      `http://opencode.ai${path}`,
+      // The pre-1.5.1 shared inference paths are not registered.
+      "https://opencode.ai/inference/go",
+      "https://opencode.ai/inference/go/v1",
+    ]) {
       assert(resolveProviderCapability(modelFixture({ ...model, baseUrl })).state === "unsupported", `${api} must reject an unregistered inference endpoint`);
     }
     if (api === "openai-completions") {
@@ -1124,9 +1135,10 @@ function deepEqualExcept<Actual, Expected>(
     for (const model of goModels) {
       goApiCounts[model.api] = (goApiCounts[model.api] ?? 0) + 1;
       const capability = resolveProviderCapability(model);
-      if (model.api === "google-generative-ai") {
-        assert(capability.state === "unsupported", "unregistered Google transport must stay unsupported");
-        assert(!capability.automaticWarm && !capability.manualProbe, "Google transport must not probe");
+      if (model.api === "google-generative-ai" || model.api === "typesafe-system-one") {
+        assert(capability.state === "unsupported", `unregistered ${model.api} transport must stay unsupported`);
+        assert(!capability.automaticWarm && !capability.manualProbe, `${model.api} transport must not probe`);
+        continue;
       } else if (new URL(model.baseUrl).pathname.startsWith("/inference/")) {
         assert(capability.state === "unverified", "new inference endpoints need their own cache evidence");
         assert(!capability.automaticWarm && capability.manualProbe, "new official paths support manual probes only");
@@ -1187,8 +1199,9 @@ function deepEqualExcept<Actual, Expected>(
       } else {
         assert(false, `unhandled OpenCode Go API: ${model.api}/${model.id}`);
       }
-      const prefix = new URL(model.baseUrl).pathname.startsWith("/inference/") ? "/inference/go" : "/zen/go";
-      const expectedPath = model.api === "anthropic-messages" ? prefix : `${prefix}/v1`;
+      const expectedPath = new URL(model.baseUrl).pathname.startsWith("/inference/")
+        ? model.api === "anthropic-messages" ? "/inference/go/anthropic" : "/inference/go/openai/v1"
+        : model.api === "anthropic-messages" ? "/zen/go" : "/zen/go/v1";
       assert(
         model.baseUrl === `https://opencode.ai${expectedPath}`,
         `opencode-go ${model.id} should register the exact ${expectedPath} baseUrl`,
@@ -2839,7 +2852,7 @@ function deepEqualExcept<Actual, Expected>(
   const refused = await oldHost.warmNow(missing);
   assert(refused.ok === false, "missing modelRegistry.complete should fail the probe");
   assert(
-    (refused.error ?? "").includes("Pi 0.85.1"),
+    (refused.error ?? "").includes("Pi 1.8.0"),
     `old hosts should get a floor error, got ${refused.error}`,
   );
   oldHost.dispose();

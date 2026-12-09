@@ -13,7 +13,8 @@ const bridgePath = argument("--bridge");
 if (!bridgePath) throw new Error("Pass --bridge=/path/to/patched/pi-claude-bridge/src/index.ts");
 const piRoot = argument("--pi-root") ?? fileURLToPath(new URL("../node_modules/@earendil-works/pi-coding-agent/", import.meta.url));
 const { version } = JSON.parse(readFileSync(join(piRoot, "package.json"), "utf8"));
-if (Number(version.split(".")[1]) < 86) throw new Error("Bridge live validation needs Pi >=0.86.1; keep repository dev dependencies at 0.85.1");
+const [major, minor] = version.split(".").map(Number);
+if (major < 1 || (major === 1 && minor < 8)) throw new Error(`Bridge live validation needs Pi >=1.8.0; found ${version}`);
 const cwd = mkdtempSync(join(tmpdir(), "pi-bridge-warm-live-"));
 const agentDir = join(cwd, "pi-agent");
 // The bridge derives CC's directory from process.cwd(), not ExtensionContext.

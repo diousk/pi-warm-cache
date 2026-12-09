@@ -96,7 +96,9 @@ for (const id of ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "c
       if (!legacyThinking) Object.assign(payload, { output_config: { effort: "medium" } });
       const original = structuredClone(payload);
       let replay: unknown;
+      let disableContinuation: boolean | undefined;
       const warmer = new SessionWarmer(pi, async (_model, _context, options) => {
+        disableContinuation = options?.disableContinuation;
         replay = await options?.onPayload?.({}, model);
         return response();
       });
@@ -110,6 +112,7 @@ for (const id of ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "c
         assert.equal((await warmer.warmNow(ctx)).cacheHit, true);
         assert.deepEqual(replay, { ...original, max_tokens: legacyThinking ? 1025 : 1 });
         assert.deepEqual(payload, original, "neither original payload nor cache markers are mutated");
+        assert.equal(disableContinuation, true, `${id}: probes must not consume or replace the session's message thread`);
       } finally { warmer.dispose(); }
     }
   }

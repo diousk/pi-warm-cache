@@ -178,7 +178,7 @@ function resolveCompleteRequest(
   if (injected) return injected;
   const complete = ctx.modelRegistry.complete;
   if (!complete) {
-    throw new Error("Pi 0.85.1 or newer is required for warm probes");
+    throw new Error("Pi 1.8.0 or newer is required for warm probes");
   }
   return complete.bind(ctx.modelRegistry);
 }
@@ -2341,6 +2341,9 @@ export class SessionWarmer {
             maxTokens: this.config.maxOutputTokens,
             cacheRetention,
             sessionId: anchor.sessionId,
+            // Pi 1.5.1+ continues Anthropic message threads per session. A probe
+            // must not consume or replace the real conversation's thread state.
+            disableContinuation: true,
             onPayload: () => {
               if (probeAbort.signal.aborted || probeRevision !== this.anchorRevision) {
                 throw new Error("probe superseded");

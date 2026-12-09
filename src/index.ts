@@ -23,7 +23,7 @@ import { SessionWarmer } from "./warmer.ts";
 import { AdvisorWarmer } from "./advisor.ts";
 import { formatProbeCost } from "./savings.ts";
 import { ClaudeBridgeTransport } from "./claude-bridge.ts";
-import { NativeWarmingCoordinator, onNativeWarmingDecision, onRawProviderEvent } from "./compat.ts";
+import { NativeWarmingCoordinator } from "./native-warming.ts";
 import { FinalPayloadCapture } from "./payload-capture.ts";
 import { clearWarmUi, renderCapabilityNotice, renderIdleUi } from "./ui.ts";
 
@@ -108,9 +108,9 @@ export default function piWarmCache(pi: ExtensionAPI, saveConfig?: (config: Warm
     warmer.invalidateAnchor(ctx, "final provider payload unavailable · warming disabled for this request");
   const payloadCapture = new FinalPayloadCapture(
     (payload, ctx) => warmer.onProviderRequestStart(payload, ctx), captureUnavailable);
-  onNativeWarmingDecision(pi, (_event, ctx) => nativeWarming.decide(warmer.ownsAutomaticWarming(ctx)));
+  pi.on("cache_warming_decision", (_event, ctx) => nativeWarming.decide(warmer.ownsAutomaticWarming(ctx)));
   pi.on("turn_start", () => nativeWarming.onRealTurn());
-  onRawProviderEvent(pi, event => {
+  pi.on("provider_stream_event", event => {
     if (!nativeWarming.isNativeRequest()) warmer.onProviderStreamEvent(event.data, event.provider, event.model);
   });
   pi.on("after_provider_response", event => {
@@ -296,7 +296,7 @@ export default function piWarmCache(pi: ExtensionAPI, saveConfig?: (config: Warm
         ["mode=idle", "Warm only while idle"],
         ["mode=tools", "Warm only during eligible tools"],
         ["mode=off", "Stop extension and native session warming"],
-        ["mode=native", "Delegate to Pi (no native warmer on 0.85.1)"],
+        ["mode=native", "Delegate to Pi's native cacheWarming policy"],
         ["scope=session", "Apply this command only to the current session"],
         ["on", "Enable idle and tool warming"],
         ["off", "Stop extension and native session warming"],
@@ -576,7 +576,7 @@ export default function piWarmCache(pi: ExtensionAPI, saveConfig?: (config: Warm
       if (!config.enabled) {
         clearWarmUi(ctx);
         ctx.ui.notify(effectiveMode(config) === "native"
-          ? "Extension warming disabled; native Pi policy owns warming on 0.86+ (unavailable on 0.85.1)."
+          ? "Extension warming disabled; Pi's native cacheWarming policy owns warming."
           : "Warming off: extension and native session warming stopped while this extension is loaded.", "info");
         return;
       }
