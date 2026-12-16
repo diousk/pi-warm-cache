@@ -736,6 +736,46 @@ function deepEqualExcept<Actual, Expected>(
   });
   const anthropicCompatCapability = resolveProviderCapability(anthropicCompat);
   assert(anthropicCompatCapability.state === "verified", "registered Anthropic-compatible route should be verified");
+
+  const aliasedModel = modelFixture({
+    id: "claude-opus-5-5",
+    provider: "anthropic-2",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+  });
+  const providerAliases = { providerAliases: { "anthropic-2": "anthropic" } };
+  assert(
+    resolveProviderCapability(aliasedModel).state === "unsupported",
+    "custom provider without an alias must fail closed",
+  );
+  const aliasedCapability = resolveProviderCapability(aliasedModel, undefined, providerAliases);
+  assert(aliasedCapability.state === "verified", "aliased provider should be verified");
+  assert(aliasedCapability.automaticWarm, "aliased provider allows automatic warming");
+  assert(aliasedCapability.reason.includes("providerAliases"), "alias verification must name providerAliases");
+  const aliasedStrategy = resolveStrategy(
+    aliasedModel,
+    { ...DEFAULT_CONFIG, anthropicTtl: "5m", providerAliases: { "anthropic-2": "anthropic" } },
+  );
+  assert(aliasedStrategy.family === "anthropic-short", "aliased provider uses target family");
+  assert(
+    aliasedStrategy.intervalMs !== null && aliasedStrategy.intervalMs === short.intervalMs,
+    "aliased provider keeps target cadence",
+  );
+  for (const [label, route] of [
+    ["implicit baseUrl", { ...aliasedModel, baseUrl: undefined }],
+    ["proxy baseUrl", { ...aliasedModel, baseUrl: "https://anthropic-proxy.example/v1" }],
+    ["plain http baseUrl", { ...aliasedModel, baseUrl: "http://api.anthropic.com" }],
+  ] as const) {
+    const rejected = resolveProviderCapability(modelFixture(route), undefined, providerAliases);
+    assert(rejected.state === "unsupported", `aliased provider with ${label} must fail closed`);
+    assert(rejected.reason.includes("api.anthropic.com"), `${label} rejection must name the required endpoint`);
+  }
+  const aliasedOtherApi = resolveProviderCapability(
+    modelFixture({ ...aliasedModel, api: "openai-responses" }),
+    undefined,
+    providerAliases,
+  );
+  assert(aliasedOtherApi.state !== "verified", "alias never verifies a mismatched API route");
   assertReasoned(anthropicCompatCapability, "Anthropic-compatible capability");
   const azure = modelFixture({
     id: "azure-gpt",

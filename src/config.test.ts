@@ -35,6 +35,15 @@ try {
   assert.throws(() => parseConfigJson('{"schemaVersion":2,"interval":"1ms"}'));
   assert.throws(() => parseConfigJson('{"schemaVersion":3}'));
 
+  assert.deepEqual(fresh.providerAliases, {}, "provider aliases default to none");
+  const aliased = parseConfigJson('{"schemaVersion":2,"providerAliases":{"anthropic-2":"anthropic"}}');
+  assert.deepEqual(aliased.providerAliases, { "anthropic-2": "anthropic" });
+  assert.deepEqual(parseConfigJson(JSON.stringify(configDocument(aliased))), aliased, "aliases survive a save round trip");
+  assert.deepEqual(parseConfigArgs("nowidget", aliased).providerAliases, aliased.providerAliases, "commands keep saved aliases");
+  for (const aliases of ['["anthropic-2"]', '"anthropic-2"', '{"anthropic-2":"openai"}', '{"anthropic":"anthropic"}', '{"Anthropic 2":"anthropic"}', '{"anthropic-2":true}']) {
+    assert.throws(() => parseConfigJson(`{"schemaVersion":2,"providerAliases":${aliases}}`), /providerAliases/, aliases);
+  }
+
   // Session B's unrelated command cannot restore its stale spend/CLI state.
   saveConfigArgs("spend=2", path);
   saveConfigArgs("nowidget", path);

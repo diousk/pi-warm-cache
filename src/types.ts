@@ -168,7 +168,11 @@ export interface WarmCacheConfig {
   toolWarmMaxProbes: number;
   /** Exact provider/model ids allowed to warm; empty means all selectable models. */
   warmModels: string[];
+  /** Custom provider ids aliased to a supported built-in provider. */
+  providerAliases: Record<string, ProviderAliasTarget>;
 }
+
+export type ProviderAliasTarget = "anthropic";
 
 export const DEFAULT_CONFIG: WarmCacheConfig = {
   warmAdvisor: false,
@@ -192,6 +196,7 @@ export const DEFAULT_CONFIG: WarmCacheConfig = {
   toolWarmMinRuntimeMs: 180_000,
   toolWarmMaxProbes: 6,
   warmModels: [],
+  providerAliases: {},
 };
 
 /** Snapshot of the prefix we must hit on the next warm request. */

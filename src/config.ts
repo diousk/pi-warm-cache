@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG, type WarmMode, type WarmCacheConfig } from "./types.ts";
+import { isProviderAliasTarget, payloadObject } from "./capability.ts";
 import { readFileSync, mkdirSync, writeFileSync, renameSync, unlinkSync, openSync, closeSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
@@ -93,6 +94,7 @@ export function parseConfigJson(text: string): WarmCacheConfig {
     ...DEFAULT_CONFIG,
     warmDuringTools: [...DEFAULT_CONFIG.warmDuringTools],
     warmModels: [...DEFAULT_CONFIG.warmModels],
+    providerAliases: { ...DEFAULT_CONFIG.providerAliases },
   };
   const booleans = new Set(["enabled", "showWidget", "logToFile", "allowCodexAutoWarm", "warmAllTools", "warmAdvisor"]);
   const positive = new Set(["maxConcurrentWarmSessions", "maxConsecutiveFailures", "maxOutputTokens", "toolWarmMaxProbes"]);
@@ -123,6 +125,14 @@ export function parseConfigJson(text: string): WarmCacheConfig {
         assignedValue = models.map(normalizeWarmModelId);
       }
     }
+    else if (key === "providerAliases") {
+      const aliases = payloadObject(value);
+      valid = aliases !== null &&
+        Object.entries(aliases).every(([provider, target]) =>
+          Object.prototype.toString.call(target) === "[object String]" &&
+          isSupportedProviderAlias(provider, String(target)));
+      if (valid && aliases) assignedValue = Object.fromEntries(Object.entries(aliases));
+    }
     if (!valid) throw new Error(`invalid or unknown configuration field: ${key}`);
     Object.assign(next, { [key]: assignedValue });
   }
@@ -149,13 +159,19 @@ export function loadConfigJson(path = warmCacheConfigPath()): LoadedConfig {
       : `Legacy settings loaded; saved on the next settings command. mode=${effectiveMode(config)} (old off delegates to Pi). Missing warmAllTools with an explicit allowlist now restricts tools. /warm off now stops native warming too; mode=native delegates.` };
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      return { config: withMode({ ...DEFAULT_CONFIG, warmDuringTools: [], warmModels: [] }, "both") };
+      return { config: withMode({ ...DEFAULT_CONFIG, warmDuringTools: [], warmModels: [], providerAliases: {} }, "both") };
     }
     return {
-      config: withMode({ ...DEFAULT_CONFIG, warmDuringTools: [], warmModels: [] }, "off"),
+      config: withMode({ ...DEFAULT_CONFIG, warmDuringTools: [], warmModels: [], providerAliases: {} }, "off"),
       error: `${path}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+}
+
+function isSupportedProviderAlias(provider: string, target: string): boolean {
+  return /^[a-z0-9][a-z0-9_-]*$/.test(provider) &&
+    !isProviderAliasTarget(provider) &&
+    isProviderAliasTarget(target);
 }
 
 /** Tool names are single config tokens; command syntax belongs to the gradle preset. */
@@ -191,6 +207,7 @@ export function parseConfigArgs(args: string, base: WarmCacheConfig = DEFAULT_CO
     ...base,
     warmDuringTools: [...base.warmDuringTools],
     warmModels: [...(base.warmModels ?? [])],
+    providerAliases: { ...base.providerAliases },
   };
   const tokens = args.trim().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return next;

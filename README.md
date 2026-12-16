@@ -456,6 +456,20 @@ an allowlist, not a fan-out: only the active request model with a valid real-
 turn cache anchor can be warmed; other listed models become eligible when
 selected in Pi.
 
+### Provider aliases
+
+Map custom provider ids to a built-in provider in `warm-cache.json`:
+
+```json
+{
+  "schemaVersion": 2,
+  "providerAliases": { "anthropic-2": "anthropic" }
+}
+```
+
+Currently only `"anthropic"` is supported as a target (requires
+`anthropic-messages` with an explicit `https://api.anthropic.com` `baseUrl`).
+
 The minimum runtime, probe count, idle cutoff, spend/route gates and payload
 revision fencing still apply. Tools must actually be executing; model
 generation alone is not eligible. This mode also includes browser, custom

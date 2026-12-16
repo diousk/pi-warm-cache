@@ -1,5 +1,5 @@
 import type { Model } from "@earendil-works/pi-ai";
-import type { CacheFamily, ProviderCapability, ProviderCapabilityState } from "./types.ts";
+import type { CacheFamily, ProviderAliasTarget, ProviderCapability, ProviderCapabilityState } from "./types.ts";
 
 type RouteCompat = {
   cacheControlFormat?: string;
@@ -710,6 +710,7 @@ function directXaiPayloadRejectionReason<Payload>(payload: Payload): string | nu
 export function resolveProviderCapability<Payload = undefined>(
   model: Model<any> | undefined,
   payload?: Payload,
+  options: CapabilityOptions = {},
 ): ProviderCapability {
   if (!model) {
     return capability("unsupported", "no active model route; select a model before warming");
@@ -883,6 +884,9 @@ export function resolveProviderCapability<Payload = undefined>(
     );
   }
 
+  const aliasedCapability = resolveProviderAliasCapability(model, options);
+  if (aliasedCapability) return aliasedCapability;
+
   if (model.api === "anthropic-messages" || OPENAI_COMPAT_APIS.has(model.api)) {
     return capability(
       "unsupported",
@@ -922,6 +926,48 @@ export function isSafeReplayPayload<Payload>(payload: Payload, api: string | und
     );
   }
   return false;
+}
+
+export interface CapabilityOptions {
+  providerAliases?: Readonly<Record<string, string>>;
+}
+
+type ProviderAliasRule = {
+  api: string;
+  hosts: Set<string>;
+  endpointLabel: string;
+};
+
+const PROVIDER_ALIAS_RULES = {
+  anthropic: {
+    api: "anthropic-messages",
+    hosts: ANTHROPIC_FIRST_PARTY_HOSTS,
+    endpointLabel: "https://api.anthropic.com",
+  },
+} satisfies Record<ProviderAliasTarget, ProviderAliasRule>;
+
+export function isProviderAliasTarget(value: string): value is ProviderAliasTarget {
+  return Object.prototype.hasOwnProperty.call(PROVIDER_ALIAS_RULES, value);
+}
+
+function resolveProviderAliasCapability(
+  model: Model<any>,
+  options: CapabilityOptions,
+): ProviderCapability | null {
+  const target = options.providerAliases?.[model.provider];
+  if (!target || !isProviderAliasTarget(target) || model.provider === target) return null;
+  const rule = PROVIDER_ALIAS_RULES[target];
+  if (model.api !== rule.api) return null;
+  if (!hasExplicitFirstPartyBaseUrl(model, rule.hosts)) {
+    return capability(
+      "unsupported",
+      `provider ${model.provider} is aliased to ${target}, but its baseUrl is not an explicit ${rule.endpointLabel} endpoint; automatic and manual warming are disabled`,
+    );
+  }
+  return capability(
+    "verified",
+    `provider ${model.provider} is aliased to ${target} via providerAliases; first-party route verified`,
+  );
 }
 
 /** True when a route can accept a manual replay after payload-shape checks. */

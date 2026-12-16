@@ -406,7 +406,8 @@ export class SessionWarmer {
   }
 
   private resolveCapability<Payload>(model: ExtensionContext["model"], payload?: Payload): ProviderCapability {
-    return this.transport(model)?.capability(payload) ?? resolveProviderCapability(model, payload);
+    return this.transport(model)?.capability(payload)
+      ?? resolveProviderCapability(model, payload, { providerAliases: this.config.providerAliases });
   }
 
   private prewarmRouteKey(model: NonNullable<ExtensionContext["model"]>): string {
@@ -456,6 +457,7 @@ export class SessionWarmer {
       ...config,
       warmDuringTools: [...config.warmDuringTools],
       warmModels: [...(config.warmModels ?? [])],
+      providerAliases: { ...config.providerAliases },
     };
     if (this.anchor && this.ctx?.model?.api === "openai-codex-responses") {
       this.anchor.codexReplayMode = this.resolveCodexReplayMode(this.ctx.model, this.anchor, true);

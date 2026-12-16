@@ -1,6 +1,6 @@
 import type { CacheRetention, Model } from "@earendil-works/pi-ai";
 import { formatDurationShort } from "./config.ts";
-import type { PayloadObject } from "./capability.ts";
+import type { CapabilityOptions, PayloadObject } from "./capability.ts";
 import {
   classifyOpencodeGoFamily,
   getPromptCacheKey,
@@ -368,8 +368,9 @@ export function resolveCacheFamily<Payload = undefined>(
   model: Model<any> | undefined,
   anthropicTtl: AnthropicTtlMode,
   payload?: Payload,
+  options: CapabilityOptions = {},
 ): CacheFamily {
-  const capability = resolveProviderCapability(model, payload);
+  const capability = resolveProviderCapability(model, payload, options);
   // OpenCode Go families are payload-driven and resolve before any
   // capability-state collapse, so an unverified Go route still surfaces its
   // family, cadence label, and hints in diagnostics. This runs before
@@ -408,8 +409,9 @@ export function resolveStrategy<Payload = undefined>(
   config: WarmCacheConfig,
   payload?: Payload,
 ): StrategyResolution {
-  const capability = resolveProviderCapability(model, payload);
-  const family = resolveCacheFamily(model, config.anthropicTtl, payload);
+  const capabilityOptions = { providerAliases: config.providerAliases };
+  const capability = resolveProviderCapability(model, payload, capabilityOptions);
+  const family = resolveCacheFamily(model, config.anthropicTtl, payload, capabilityOptions);
   const cacheRetention = resolveCacheRetention(family);
 
   if (capability.state !== "verified") {
